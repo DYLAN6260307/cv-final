@@ -1,0 +1,243 @@
+project:
+  name: cv_final_hw3
+  output_root: outputs
+  experiment_root: outputs/experiments
+  log_root: outputs/experiments/logs
+  table_root: report/tables
+  figure_root: report/figures
+  seed: 2026
+
+defaults:
+  shell: bash
+  timeout_hours: 72
+  gpu_monitor_interval_seconds: 30
+  env:
+    WANDB_PROJECT: cv-final-hw3
+    SWANLAB_PROJECT: cv-final-hw3
+    PYTHONUNBUFFERED: "1"
+
+task1:
+  description: 2DGS + AIGC asset generation and real-scene fusion.
+  paths:
+    object_a_scene: data/task1/object_a
+    object_a_colmap: data/task1/object_a_colmap/dense
+    object_a_2dgs: outputs/task1/object_a_2dgs
+    background_scene: data/task1/background/counter
+    background_2dgs: outputs/task1/background_counter_2dgs
+    object_b_text3d: outputs/task1/object_b_text3d
+    object_c_image: data/task1/object_c/input.png
+    object_c_magic123: outputs/task1/object_c_magic123
+    fusion: outputs/task1/fusion
+  settings:
+    iterations: 30000
+    smoke_iterations: 7000
+    render_frames: 180
+    render_resolution: 1280,720
+    text_prompt: a small ceramic robot holding a camera, high quality, clean geometry
+    image_prompt: A high-resolution DSLR image of a clean foreground object
+  experiments:
+    - name: task1_object_a_colmap
+      stage: prepare
+      tags: [task1, required, colmap, object_a]
+      description: Estimate camera poses for the real multi-view object A.
+      command: bash scripts/task1_prepare_colmap.sh data/task1/object_a data/task1/object_a_colmap
+      expected_outputs:
+        - data/task1/object_a_colmap/dense/sparse
+      report_notes:
+        - Record number of registered images and sparse point count.
+
+    - name: task1_object_a_2dgs_smoke
+      stage: smoke
+      tags: [task1, smoke, object_a, 2dgs]
+      description: Short 2DGS reconstruction for object A to validate COLMAP and VRAM.
+      command: bash scripts/task1_train_2dgs.sh data/task1/object_a_colmap/dense outputs/task1/object_a_2dgs_smoke 7000
+      expected_outputs:
+        - outputs/task1/object_a_2dgs_smoke
+      metrics_hint: Search 2DGS metrics.py output for PSNR, SSIM, LPIPS.
+
+    - name: task1_object_a_2dgs_final
+      stage: train
+      tags: [task1, required, object_a, 2dgs, final]
+      description: Final 2DGS reconstruction for real object A.
+      command: bash scripts/task1_train_2dgs.sh data/task1/object_a_colmap/dense outputs/task1/object_a_2dgs 30000
+      expected_outputs:
+        - outputs/task1/object_a_2dgs/point_cloud/iteration_30000
+      metrics_hint: Compare PSNR/SSIM/LPIPS, training time, peak VRAM, and visual quality.
+
+    - name: task1_background_2dgs_final
+      stage: train
+      tags: [task1, required, background, 2dgs, final]
+      description: Final 2DGS reconstruction of the Mip-NeRF 360 background scene.
+      command: bash scripts/task1_train_2dgs.sh data/task1/background/counter outputs/task1/background_counter_2dgs 30000
+      expected_outputs:
+        - outputs/task1/background_counter_2dgs/point_cloud/iteration_30000
+      metrics_hint: Use this row as the background reconstruction baseline.
+
+    - name: task1_object_b_text_to_3d
+      stage: generate
+      tags: [task1, required, aigc, text_to_3d, threestudio]
+      description: Generate object B from text with threestudio SDS.
+      command: bash scripts/task1_generate_text3d.sh "a small ceramic robot holding a camera, high quality, clean geometry" outputs/task1/object_b_text3d
+      expected_outputs:
+        - outputs/task1/object_b_text3d/export/model.obj
+      report_notes:
+        - Keep prompt, negative prompt, seed, and generated mesh screenshots in the report.
+
+    - name: task1_object_c_image_to_3d
+      stage: generate
+      tags: [task1, required, aigc, image_to_3d, magic123]
+      description: Generate object C from a single foreground image with Magic123.
+      command: bash scripts/task1_generate_image3d.sh data/task1/object_c/input.png outputs/task1/object_c_magic123 "A high-resolution DSLR image of a clean foreground object"
+      expected_outputs:
+        - outputs/task1/object_c_magic123/export/model.obj
+      report_notes:
+        - Emphasize single-view ambiguity, front-view fidelity, and back-side plausibility.
+
+    - name: task1_fusion_blender
+      stage: render
+      tags: [task1, required, fusion, blender]
+      description: Fuse A/B/C assets into the reconstructed background and render a walkthrough.
+      command: >
+        blender -b -P scripts/task1_blender_fuse.py --
+        --background outputs/task1/background_counter_2dgs/point_cloud/iteration_30000/point_cloud.ply
+        --object-a outputs/task1/object_a_2dgs/point_cloud/iteration_30000/point_cloud.ply
+        --object-b outputs/task1/object_b_text3d/export/model.obj
+        --object-c outputs/task1/object_c_magic123/export/model.obj
+        --output outputs/task1/fusion
+        --frames 180
+        --resolution 1280,720
+      expected_outputs:
+        - outputs/task1/fusion/fusion_walkthrough.mp4
+        - outputs/task1/fusion/fusion_scene.blend
+      report_notes:
+        - Highlight the coordinate/scale alignment as an engineering improvement.
+
+task2:
+  description: LeRobot ACT training and zero-shot cross-environment evaluation on CALVIN.
+  paths:
+    hf_dataset: xiaoma26/calvin-lerobot
+    lerobot_root: data/task2/lerobot
+    env_b: data/task2/lerobot/local__calvin_env_b
+    env_abc: data/task2/lerobot/local__calvin_env_abc
+    env_d: data/task2/lerobot/local__calvin_env_d
+    act_b: outputs/task2/act_b
+    act_abc: outputs/task2/act_abc
+  settings:
+    train_steps: 100000
+    batch_size: 32
+    learning_rate: 0.0001
+    weight_decay: 0.0001
+    chunk_size: 100
+    n_action_steps: 100
+    eval_episodes: 100
+  experiments:
+    - name: task2_prepare_b
+      stage: prepare
+      tags: [task2, required, data, env_b]
+      description: Download prepared HuggingFace splitB in LeRobot format.
+      command: >
+        python scripts/task2_prepare_hf_calvin_lerobot.py
+        --repo-id xiaoma26/calvin-lerobot
+        --output-root data/task2/lerobot
+        --dataset-name local__calvin_env_b
+        --splits B
+        --overwrite
+      expected_outputs:
+        - data/task2/lerobot/local__calvin_env_b
+
+    - name: task2_prepare_abc
+      stage: prepare
+      tags: [task2, required, data, env_abc]
+      description: Download and merge prepared HuggingFace splitA/splitB/splitC in LeRobot format.
+      command: >
+        python scripts/task2_prepare_hf_calvin_lerobot.py
+        --repo-id xiaoma26/calvin-lerobot
+        --output-root data/task2/lerobot
+        --dataset-name local__calvin_env_abc
+        --splits A B C
+        --overwrite
+      expected_outputs:
+        - data/task2/lerobot/local__calvin_env_abc
+
+    - name: task2_prepare_d
+      stage: prepare
+      tags: [task2, required, data, env_d]
+      description: Download prepared HuggingFace splitD for zero-shot evaluation.
+      command: >
+        python scripts/task2_prepare_hf_calvin_lerobot.py
+        --repo-id xiaoma26/calvin-lerobot
+        --output-root data/task2/lerobot
+        --dataset-name local__calvin_env_d
+        --splits D
+        --overwrite
+      expected_outputs:
+        - data/task2/lerobot/local__calvin_env_d
+
+    - name: task2_train_act_b
+      stage: train
+      tags: [task2, required, train, act, env_b]
+      description: Train the required B-only ACT policy.
+      command: bash scripts/task2_train_act.sh local/calvin_env_b outputs/task2/act_b data/task2/lerobot/local__calvin_env_b
+      expected_outputs:
+        - outputs/task2/act_b
+      metrics_hint: Action L1 loss, wall-clock time, peak VRAM.
+
+    - name: task2_train_act_abc
+      stage: train
+      tags: [task2, required, train, act, env_abc]
+      description: Train ACT with environments A+B+C using the same hyperparameters.
+      command: bash scripts/task2_train_act.sh local/calvin_env_abc outputs/task2/act_abc data/task2/lerobot/local__calvin_env_abc
+      expected_outputs:
+        - outputs/task2/act_abc
+      metrics_hint: Compare convergence against B-only with identical ACT settings.
+
+    - name: task2_eval_act_b_on_d
+      stage: eval
+      tags: [task2, required, eval, zero_shot, env_d, env_b]
+      description: Evaluate B-only ACT on unseen CALVIN environment D.
+      command: bash scripts/task2_eval_act.sh outputs/task2/act_b/checkpoints/last/pretrained_model data/task2/lerobot/local__calvin_env_d outputs/task2/eval_b_on_d
+      expected_outputs:
+        - outputs/task2/eval_b_on_d
+      metrics_hint: Success Rate, Action L1, rollout length, failure modes.
+
+    - name: task2_eval_act_abc_on_d
+      stage: eval
+      tags: [task2, required, eval, zero_shot, env_d, env_abc]
+      description: Evaluate ABC-trained ACT on unseen CALVIN environment D.
+      command: bash scripts/task2_eval_act.sh outputs/task2/act_abc/checkpoints/last/pretrained_model data/task2/lerobot/local__calvin_env_d outputs/task2/eval_abc_on_d
+      expected_outputs:
+        - outputs/task2/eval_abc_on_d
+      metrics_hint: This is the headline generalization comparison.
+
+    - name: task2_eval_act_b_on_d_visual_shift
+      stage: eval
+      tags: [task2, improvement, eval, visual_shift, env_b]
+      description: Extra robustness test for B-only ACT under visual perturbation in D.
+      command: bash scripts/task2_eval_act.sh outputs/task2/act_b/checkpoints/last/pretrained_model data/task2/lerobot/local__calvin_env_d outputs/task2/eval_b_on_d_visual_shift --visual-shift color_jitter
+      expected_outputs:
+        - outputs/task2/eval_b_on_d_visual_shift
+      allow_failure: true
+      report_notes:
+        - If the installed evaluator does not support visual-shift flags, keep the skipped run record and discuss implementation limitations.
+
+    - name: task2_eval_act_abc_on_d_visual_shift
+      stage: eval
+      tags: [task2, improvement, eval, visual_shift, env_abc]
+      description: Extra robustness test for ABC ACT under visual perturbation in D.
+      command: bash scripts/task2_eval_act.sh outputs/task2/act_abc/checkpoints/last/pretrained_model data/task2/lerobot/local__calvin_env_d outputs/task2/eval_abc_on_d_visual_shift --visual-shift color_jitter
+      expected_outputs:
+        - outputs/task2/eval_abc_on_d_visual_shift
+      allow_failure: true
+      report_notes:
+        - Use this to support the visual distribution shift discussion.
+
+    - name: task2_eval_act_abc_chunk50
+      stage: eval
+      tags: [task2, improvement, eval, chunk_ablation, env_abc]
+      description: Optional action-chunking ablation with shorter prediction chunks.
+      command: bash scripts/task2_eval_act.sh outputs/task2/act_abc/checkpoints/last/pretrained_model data/task2/lerobot/local__calvin_env_d outputs/task2/eval_abc_chunk50 --chunk-size 50
+      expected_outputs:
+        - outputs/task2/eval_abc_chunk50
+      allow_failure: true
+      report_notes:
+        - Report whether shorter chunks improve recovery under visual shift.

@@ -1,0 +1,11 @@
+two_dgs:
+  iterations: 30000
+  resolution: 2
+  white_background: false
+  eval: true
+  save_iterations: [7000, 30000]
+  test_iterations: [7000, 30000]
+  notes:
+    - "Use lower resolution if VRAM is limited."
+    - "Record PSNR/SSIM/LPIPS, training time, and peak VRAM."
+

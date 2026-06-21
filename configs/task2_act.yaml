@@ -1,0 +1,32 @@
+task2:
+  dataset:
+    calvin_root: "data/task2/calvin"
+    lerobot_root: "data/task2/lerobot"
+    train_b_repo_id: "local/calvin_env_b"
+    train_abc_repo_id: "local/calvin_env_abc"
+    zero_shot_env: "D"
+  policy:
+    type: "act"
+    chunk_size: 100
+    n_action_steps: 100
+    hidden_dim: 512
+    dim_feedforward: 3200
+    n_encoder_layers: 4
+    n_decoder_layers: 1
+  train:
+    batch_size: 32
+    steps: 100000
+    learning_rate: 0.0001
+    weight_decay: 0.0001
+    optimizer: "adamw"
+    loss_function: "Action L1 Loss"
+    loggers: ["wandb", "swanlab"]
+  eval:
+    environment: "D"
+    episodes: 100
+    metrics:
+      - "Success Rate"
+      - "Action L1"
+      - "rollout length"
+      - "failure mode"
+

@@ -1,0 +1,28 @@
+task1:
+  background:
+    dataset: "Mip-NeRF 360"
+    scene: "counter"
+    data_dir: "data/task1/background/counter"
+    method: "2D Gaussian Splatting"
+  object_a:
+    name: "real_object_multiview"
+    raw_images: "data/task1/object_a/images"
+    colmap_dir: "data/task1/object_a_colmap"
+    output_dir: "outputs/task1/object_a_2dgs"
+    method: "COLMAP + 2DGS"
+  object_b:
+    name: "text_to_3d_asset"
+    prompt: "a small ceramic robot holding a camera, high quality, clean geometry"
+    negative_prompt: "low quality, blurry texture, broken geometry, floating parts"
+    output_dir: "outputs/task1/object_b_text3d"
+    method: "threestudio SDS"
+  object_c:
+    name: "single_image_to_3d_asset"
+    input_image: "data/task1/object_c/input.png"
+    output_dir: "outputs/task1/object_c_magic123"
+    method: "Magic123"
+  fusion:
+    output_dir: "outputs/task1/fusion"
+    coordinate_convention: "centered, Z-up, metric scale approximated by visual alignment"
+    render_frames: 180
+    render_resolution: [1280, 720]

@@ -1,0 +1,32 @@
+name: cv-final-orchestrator
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - git
+  - ffmpeg
+  - numpy
+  - pandas
+  - matplotlib
+  - pyyaml
+  - tqdm
+  - pillow
+  - scipy
+  - pyarrow
+  - pytorch
+  - torchvision
+  - pytorch-cuda=12.1
+  - pip:
+      - huggingface_hub
+      - wandb
+      - swanlab
+      - opencv-python-headless
+      - trimesh
+      - open3d
+      - imageio
+      - imageio-ffmpeg
+      - lerobot
